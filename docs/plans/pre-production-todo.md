@@ -109,7 +109,8 @@ rsync cannot go. Everything else is polish that the same run should carry.
 - [ ] Tidy `proxy_ws`'s `ws_connect(timeout=ClientTimeout(total=10))` —
       deprecated argument of the wrong type; use `ClientWSTimeout` or the
       session default.
-- [ ] Tag a release and note it in `docs/deploy-cloudflare.md`.
+- [x] Tag a release and note it in `docs/deploy-cloudflare.md`: `v1.0.0`
+      (2026-12-18), the gateway on `instmike` with ADC alone.
 - [x] The three pending plan files (`image-viewer-plan.md`,
       `ws-migration-plan.md`, `ws-migration-fourstar-plan.md`) committed
       with the merge.
