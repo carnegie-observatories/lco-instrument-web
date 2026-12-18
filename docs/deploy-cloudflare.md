@@ -13,9 +13,8 @@ on the tunnel VM, a Linux virtual machine on the instrument network
 that fronts the gateways of every Mac of a site. It opens an
 outbound-only TLS connection to Cloudflare. Cloudflare Access
 authenticates every request against the IdP before it is forwarded
-down the tunnel. From the VM, a request reaches the gateway of its
-Mac through an SSH forward (§ The hop from the tunnel VM to a Mac).
-The Cocoa apps are untouched.
+down the tunnel. How the VM reaches each gateway is not decided yet
+(§ Who can reach a gateway). The Cocoa apps are untouched.
 
 The SBS test Mac, `sbs-inst1`, runs everything itself, cloudflared
 included, so its tunnel ends on the same machine as its gateway.
@@ -95,9 +94,11 @@ cloudflared. See § Test telescope walkthrough.
 - The instrument Mac running the Cocoa app (WS port per the
   formula `50001 + PROJECT_ID×100 + 2`) and the gateway beside it.
   lco-ansible's `playbooks/gateway.yml` installs the gateway on a
-  Mac that sets `gateway_enabled: true`, on 127.0.0.1:8080.
-- The tunnel VM, which reaches every instrument Mac of the site
-  over SSH. SBS has none: its Mac runs cloudflared.
+  Mac that sets `gateway_enabled: true`, on port 8080. It listens on
+  127.0.0.1 unless the host sets `gateway_bind`: `instmike` sets
+  0.0.0.0 (§ Who can reach a gateway).
+- The tunnel VM, which reaches every instrument Mac of the site.
+  SBS has none: its Mac runs cloudflared.
 
 ## One-time account configuration
 
@@ -265,11 +266,12 @@ ingress:
 ```
 
 Behind a tunnel VM, the rules send each path to the Mac that serves
-it, through that Mac's SSH forward (next section). An instrument
-needs a rule for its socket and its quick look, and a guider one for
-its page. The rest of the site (the pages, `/config.json`, `/pkg/`)
-goes to one gateway, so every gateway of a site runs the same
-release. The local ports are examples:
+it. An instrument needs a rule for its socket and its quick look,
+and a guider one for its page. The rest of the site (the pages,
+`/config.json`, `/pkg/`) goes to one gateway, so every gateway of a
+site runs the same release. The services below are examples: the
+local ends of SSH forwards, one way for the VM to reach a Mac (next
+section).
 
 ```yaml
 tunnel: <UUID>
@@ -299,31 +301,35 @@ cloudflared never dials an application's port. The gateway on each
 Mac passes `/<app>/ws` to its app at 127.0.0.1 and rewrites the
 path to `/`, which is the only path the Cocoa WSServer serves.
 
-### The hop from the tunnel VM to a Mac
+### Who can reach a gateway
 
 The gateway passes `/<app>/ws` to the application with no login of
-its own. So whoever reaches a gateway's port can command that Mac's
-instruments. The rules:
+its own, and the application's own WebSocket port asks for none
+either. Cloudflare Access protects only the path through the tunnel.
 
-- The gateway listens on 127.0.0.1 only (`gateway_bind`, the
-  role's default). Never open port 8080 to the instrument network.
-- The tunnel VM reaches each Mac through an SSH local forward to
-  that Mac's `127.0.0.1:8080`, kept up as a service on the VM, one
-  for each Mac. The ingress rules name the local end of each
-  forward, never a Mac's address.
-- The forward's key can open `127.0.0.1:8080` on that Mac and
-  nothing else. In the Mac's `authorized_keys`:
-  `restrict,port-forwarding,permitopen="127.0.0.1:8080",command="/usr/bin/false"`.
-- Never proxy across the network in cleartext. No ingress rule
-  names `http://<mac>:8080` or an application's port.
+The decision of 18 December 2026 keeps both open on every interface,
+so that the LAN and the VPN reach an instrument directly:
 
-These rules replace the earlier one, a cloudflared replica on each
-Mac. The tunnel now ends on the VM, and the SSH forward keeps the
-hop encrypted and the gateway's port closed to the network. None
-of it is built yet: lco-ansible has no play for the VM or its
-forwards. The gateway does not check the Access token
-(`Cf-Access-Jwt-Assertion`) yet either. Until it does, Access and
-the forward's key are the only locks on a Mac's gateway.
+- `instmike`'s gateway listens on 0.0.0.0:8080 (lco-ansible
+  `gateway_bind: 0.0.0.0` on that host). Open
+  `http://instmike.lco.cl:8080/` from any machine with a route to
+  it. The pages connect through the gateway (`ws_proxy` in
+  `/config.json`).
+- ADC listens on every interface, on 52403. On 18 December it
+  answered a Mac on the VPN, on another subnet: the `local_only`
+  option of its WebSocket server does not stop routed peers.
+
+So anyone with a route to `instmike` can command ADC, through the
+gateway or straight to its port, without signing in. The role's
+default stays 127.0.0.1, which SBS keeps, because its tunnel is on
+the same Mac.
+
+How the tunnel VM reaches the gateways is not decided. An SSH
+forward to each Mac's `127.0.0.1:8080` (the example of step 3) keeps
+the hop encrypted, but with the port open it no longer closes it.
+The gateway does not check the Access token
+(`Cf-Access-Jwt-Assertion`) either. Never proxy to an application's
+port from the VM: the gateway on each Mac does that.
 
 Rules match top-to-bottom; the catch-all must be last. WebSocket
 upgrade is proxied automatically — no special flag. Validate:
@@ -379,8 +385,8 @@ The role reads no gateway variable. Its one-rule ingress points at
 
 - On a Mac that hosts everything (SBS, the tunnel host `sbs-inst1`),
   that is the gateway on the same Mac.
-- On the tunnel VM, it is the local end of an SSH forward. The VM has
-  no inventory entry yet, and the role's template writes only the
+- On the tunnel VM, it depends on how the VM reaches the gateways,
+  which is not decided. The VM has no inventory entry yet, and the role's template writes only the
   one-rule ingress, not the path rules of step 3.
 
 ```sh
@@ -413,7 +419,7 @@ The per-instrument Cloudflare overhead is deliberately minimal:
 | Access policy | **none** — the telescope's app covers the hostname, and every instrument is a path on it |
 | DNS           | **none** — one record per telescope, ever |
 | TLS           | **none** — the hostname is already covered by Universal SSL |
-| `config.yml`  | none where one Mac hosts everything. Behind a tunnel VM, rules for the instrument's paths to its Mac's forward (step 3). For a new Mac, also a new forward |
+| `config.yml`  | none where one Mac hosts everything. Behind a tunnel VM, rules for the instrument's paths to its Mac (step 3) |
 | SPA           | an entry in `deployments/<name>.yml`. The landing page builds its cards from that file |
 
 The gateway is what knows "pfs → local port 51603": it reads
@@ -645,7 +651,7 @@ Symptoms seen on real deployments, worst-first:
 | Browser console: `WebSocket connection to 'wss://localhost/ws' failed` (or any stale behaviour that survives a force-reload) | Cloudflare's **edge** cached old `.js` (~2 h default TTL. `.html` is not cached, so the page looks current while its modules are stale) | Zone → Caching → Configuration → **Purge Everything**. `gateway.py` and `server.py` send `Cache-Control: no-store`. When something else serves the SPA without that header, it can happen again |
 | `wss://` fails TLS: `sslv3 alert handshake failure` | A multi-level hostname (`adc.sbs.chimera.observer`) crept back in — Universal SSL covers one label only | Instruments are paths (`/adc/ws`), never sub-subdomains |
 | HTTP `530` from the site | Tunnel not running / not serving that hostname | `cloudflared tunnel run <name>` (or check the launchd service); `cloudflared tunnel ingress validate` |
-| WS connects on one instrument but not another | Behind a tunnel VM: no rule for that instrument's path, or the forward to its Mac is down. Anywhere: its Cocoa app isn't running | On the VM, check the rules and the forward. On the Mac, `curl http://127.0.0.1:8080/healthz` shows whether the gateway reaches the app |
+| WS connects on one instrument but not another | Behind a tunnel VM: no rule for that instrument's path, or the VM cannot reach its Mac. Anywhere: its Cocoa app isn't running | On the VM, check the rules and the route to the Mac. On the Mac, `curl http://127.0.0.1:8080/healthz` shows whether the gateway reaches the app |
 
 ## Failure modes
 
@@ -655,7 +661,7 @@ Symptoms seen on real deployments, worst-first:
 - Tunnel VM down: no Mac of the site can be reached from outside.
   The apps and the gateways keep running, and so does local use on
   each Mac.
-- One forward down: only that Mac's paths fail, with a `502` from
+- One Mac unreachable from the VM: only that Mac's paths fail, with a `502` from
   cloudflared.
 - **Cloudflare edge incident** — same as above. For critical runs,
   keep the observatory-VPN path documented as a fallback.

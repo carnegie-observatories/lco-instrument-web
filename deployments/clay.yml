@@ -5,22 +5,20 @@
 # inventory_lco.yaml already installs them (group `clay`, instruments:).
 #
 # No tunnel yet, so no `domain:` and no `access:`. The gateway listens on
-# 127.0.0.1 on instmike (lco-ansible roles/gateway, gateway_bind): it
-# passes commands to ADC with no login of its own, so it is not opened to
-# the network. Open it from a browser on instmike, or from the VPN over SSH:
+# every interface on instmike (lco-ansible gateway_bind: 0.0.0.0), so the
+# LAN and the VPN open it directly:
 #
-#   ssh -L 8080:127.0.0.1:8080 -L 52403:127.0.0.1:52403 admin@instmike.lco.cl
-#   open http://localhost:8080/
+#   http://instmike.lco.cl:8080/
 #
-# Over plain http the landing page sends the SPA straight to the app's
-# port, so that port is forwarded too.
+# It passes commands to ADC with no login of its own, and ADC's own port,
+# 52403, is open on every interface too (docs/deploy-cloudflare.md, Who
+# can reach a gateway). `address: 127.0.0.1` below is where the gateway
+# dials ADC, on the same Mac.
 #
 # The tunnel is planned on a machine of its own, in front of the gateway
-# of every instrument Mac. It reaches this gateway through an SSH forward
-# to 127.0.0.1:8080, never an open port (docs/deploy-cloudflare.md). This
-# file then needs `domain: clay.chimera.observer` and an `access:` list
-# carrying the hand-written Clay entry in deploy/access-policies.yml across
-# verbatim.
+# of every instrument Mac. This file then needs `domain:
+# clay.chimera.observer` and an `access:` list carrying the hand-written
+# Clay entry in deploy/access-policies.yml across verbatim.
 
 name: clay
 title: Magellan Clay
