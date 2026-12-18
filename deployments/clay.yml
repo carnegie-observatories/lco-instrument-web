@@ -16,9 +16,11 @@
 # port, so that port is forwarded too.
 #
 # The tunnel is planned on a machine of its own, in front of the gateway
-# of every instrument Mac. It then needs this gateway's port open to that
-# machine, `domain: clay.chimera.observer`, and an `access:` list carrying
-# the hand-written Clay entry in deploy/access-policies.yml across verbatim.
+# of every instrument Mac. It reaches this gateway through an SSH forward
+# to 127.0.0.1:8080, never an open port (docs/deploy-cloudflare.md). This
+# file then needs `domain: clay.chimera.observer` and an `access:` list
+# carrying the hand-written Clay entry in deploy/access-policies.yml across
+# verbatim.
 
 name: clay
 title: Magellan Clay
