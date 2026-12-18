@@ -6,11 +6,19 @@ authentication at Cloudflare's edge. The higher-level comparison
 with the VPN model is in
 [security-models.md](https://github.com/carnegie-observatories/lco-ansible/blob/main/docs/plans/security-models.md).
 
-How it works: `cloudflared` runs on the instrument Mac and opens an
-**outbound-only** TLS connection to Cloudflare. Cloudflare Access
+How it works: each instrument Mac runs its Cocoa apps and, beside
+them, the gateway (`gateway.py`). The gateway serves the pages and
+passes each `/<app>/ws` to its app on 127.0.0.1. `cloudflared` runs
+on the tunnel VM, a Linux virtual machine on the instrument network
+that fronts the gateways of every Mac of a site. It opens an
+outbound-only TLS connection to Cloudflare. Cloudflare Access
 authenticates every request against the IdP before it is forwarded
-down the tunnel. The Cocoa app is untouched — the tunnel connects to
-its WS port on localhost.
+down the tunnel. From the VM, a request reaches the gateway of its
+Mac through an SSH forward (§ The hop from the tunnel VM to a Mac).
+The Cocoa apps are untouched.
+
+The SBS test Mac, `sbs-inst1`, runs everything itself, cloudflared
+included, so its tunnel ends on the same machine as its gateway.
 
 ## Domain layout
 
@@ -38,12 +46,13 @@ A **test telescope** (SBS) uses the same machinery end-to-end —
 tunnel, DNS, Access application — against a development Mac
 instead of a summit machine. Use it to rehearse a deployment
 change, onboard a new instrument, or demo the SPA without touching
-a production telescope. See § Test telescope walkthrough.
+a production telescope. It has no tunnel VM: its Mac runs
+cloudflared. See § Test telescope walkthrough.
 
 - The hostname's root serves the SPA static files (landing page + app).
 - Each instrument's WebSocket rides `/<app>/ws` on the same
-  hostname (image-transfer endpoints will follow the same pattern,
-  `/<app>/fits/...`).
+  hostname. Its quick look rides `/image/<app>/`, and a guider
+  `/guider/<name>/`.
 - One **Access application per telescope**, on the one hostname —
   a single allowed-email list governs every instrument on that
   telescope, current and future. The lists live in
@@ -84,9 +93,11 @@ a production telescope. See § Test telescope walkthrough.
   the generic Google IdP is the strictest option available without
   tenant admin.)
 - The instrument Mac running the Cocoa app (WS port per the
-  formula `50001 + PROJECT_ID×100 + 2`) and, on the telescope's
-  gateway Mac, the SPA static server (`python3 server.py`,
-  default port 8080).
+  formula `50001 + PROJECT_ID×100 + 2`) and the gateway beside it.
+  lco-ansible's `playbooks/gateway.yml` installs the gateway on a
+  Mac that sets `gateway_enabled: true`, on 127.0.0.1:8080.
+- The tunnel VM, which reaches every instrument Mac of the site
+  over SSH. SBS has none: its Mac runs cloudflared.
 
 ## One-time account configuration
 
@@ -208,9 +219,11 @@ institution that can command a telescope.
 
 ## Per-telescope setup
 
-All commands run on the telescope's gateway Mac (or the single
-instrument Mac if it hosts everything). Example uses Clay; swap
-names for Baade / Swope.
+Steps 1 to 5 need the account's `cert.pem` or the API token, so
+run them on the control machine. The connector itself runs on the
+site's tunnel VM, or on the instrument Mac where one Mac hosts
+everything, as at SBS, and ansible installs it (step 6). Example
+uses Clay; swap names for Baade / Swope.
 
 ### 1. Install and authenticate cloudflared
 
@@ -236,52 +249,81 @@ The file is versioned per telescope under
 cp deploy/cloudflared/clay/config.yml ~/.cloudflared/config.yml
 ```
 
-Only the tunnel UUID and the ingress table live there; the
+Only the tunnel UUID and the ingress table live there. The
 credentials JSON and `cert.pem` never leave `~/.cloudflared/`
-(`.gitignore` enforces it). One tunnel, one hostname; one path rule
-per instrument:
+(`.gitignore` enforces it). One tunnel, one hostname.
+
+Where one Mac hosts everything (SBS), the generator writes a single
+rule to that Mac's gateway, and adding an instrument never touches
+it:
+
+```yaml
+ingress:
+  - hostname: sbs.chimera.observer
+    service: http://localhost:8080
+  - service: http_status:404
+```
+
+Behind a tunnel VM, the rules send each path to the Mac that serves
+it, through that Mac's SSH forward (next section). An instrument
+needs a rule for its socket and its quick look, and a guider one for
+its page. The rest of the site (the pages, `/config.json`, `/pkg/`)
+goes to one gateway, so every gateway of a site runs the same
+release. The local ports are examples:
 
 ```yaml
 tunnel: <UUID>
-credentials-file: /Users/<you>/.cloudflared/<UUID>.json
+credentials-file: /opt/cloudflared/<UUID>.json
 
 ingress:
-  # --- instrument WebSockets: /<app>/ws → local WS port ---
-  - hostname: clay.chimera.observer
-    path: ^/pfs/ws$
-    service: http://localhost:51603
-  - hostname: clay.chimera.observer
-    path: ^/dcu/ws$
-    service: http://localhost:51703
+  # ADC on instmike, through the forward to instmike's 127.0.0.1:8080
   - hostname: clay.chimera.observer
     path: ^/adc/ws$
-    service: http://localhost:52403
-
-  # --- whole web apps under a path prefix (gcam guiders, the
-  #     imageweb quick-look gateway) — before the SPA catch-all ---
+    service: http://localhost:18081
+  # PFS on its own Mac: socket and quick look
   - hostname: clay.chimera.observer
-    path: ^/image(/.*)?$
-    service: http://127.0.0.1:8766
-
-  # --- everything else on the hostname → SPA static files ---
+    path: ^/(pfs/ws|image/pfs(/.*)?)$
+    service: http://localhost:18082
+  # Everything else: the pages, /config.json, /pkg/
   - hostname: clay.chimera.observer
-    service: http://localhost:8080
-
+    service: http://localhost:18081
   # Required catch-all.
   - service: http_status:404
 ```
 
-The Cocoa WSServer accepts the upgrade regardless of the request
-path, so `/pfs/ws` forwarded verbatim to `localhost:51603` works
-without app-side changes.
+The generator does not write this form yet. Whether a site keeps
+one deployment file with a gateway on each Mac, or gets one file
+for each Mac, is not decided, and the tunnel VM does not exist yet.
 
-If an instrument's Cocoa app runs on a *different* Mac than the
-gateway, run a `cloudflared` replica **on that Mac** carrying that
-instrument's path rule against `localhost` — do not proxy the WS
-across the LAN in cleartext from the gateway
-(`service: http://pfs-mac.local:51603`). Replicas of the same
-tunnel share the hostname; each Mac only fronts its own local
-ports, and instrument traffic never crosses the LAN unencrypted.
+cloudflared never dials an application's port. The gateway on each
+Mac passes `/<app>/ws` to its app at 127.0.0.1 and rewrites the
+path to `/`, which is the only path the Cocoa WSServer serves.
+
+### The hop from the tunnel VM to a Mac
+
+The gateway passes `/<app>/ws` to the application with no login of
+its own. So whoever reaches a gateway's port can command that Mac's
+instruments. The rules:
+
+- The gateway listens on 127.0.0.1 only (`gateway_bind`, the
+  role's default). Never open port 8080 to the instrument network.
+- The tunnel VM reaches each Mac through an SSH local forward to
+  that Mac's `127.0.0.1:8080`, kept up as a service on the VM, one
+  for each Mac. The ingress rules name the local end of each
+  forward, never a Mac's address.
+- The forward's key can open `127.0.0.1:8080` on that Mac and
+  nothing else. In the Mac's `authorized_keys`:
+  `restrict,port-forwarding,permitopen="127.0.0.1:8080",command="/usr/bin/false"`.
+- Never proxy across the network in cleartext. No ingress rule
+  names `http://<mac>:8080` or an application's port.
+
+These rules replace the earlier one, a cloudflared replica on each
+Mac. The tunnel now ends on the VM, and the SSH forward keeps the
+hop encrypted and the gateway's port closed to the network. None
+of it is built yet: lco-ansible has no play for the VM or its
+forwards. The gateway does not check the Access token
+(`Cf-Access-Jwt-Assertion`) yet either. Until it does, Access and
+the forward's key are the only locks on a Mac's gateway.
 
 Rules match top-to-bottom; the catch-all must be last. WebSocket
 upgrade is proxied automatically — no special flag. Validate:
@@ -318,15 +360,22 @@ before sharing any hostname.
 
 ### 6. Run as a service — via ansible
 
-The connector is deployed by lco-ansible's `roles/cloudflared`, applied
-by `playbooks/gateway.yml` on the gateway host, so the deployment has a
-record: the tunnel UUID and hostname are inventory vars on the host,
-the tunnel's `<UUID>.json` is `cloudflared_tunnel_credentials` in
-`host_vars/<host>/secrets.yaml` (vaulted), and the one-rule ingress is
-templated from the gateway's own bind/port. The role installs the
-binary, `/opt/cloudflared/{config.yml,<UUID>.json}`, and a launchd job
+The connector is deployed by lco-ansible's `roles/cloudflared`, so the
+deployment has a record: the tunnel UUID and hostname are inventory
+vars on the host, and the tunnel's `<UUID>.json` is
+`cloudflared_tunnel_credentials` in `host_vars/<host>/secrets.yaml`
+(vaulted). The role installs the binary,
+`/opt/cloudflared/{config.yml,<UUID>.json}`, and a launchd job
 (`com.carnegie.cloudflared`, running as the gateway's service account)
-or a systemd unit; logs go to `/opt/cloudflared/log/cloudflared.log`.
+or a systemd unit. Logs go to `/opt/cloudflared/log/cloudflared.log`.
+
+- On a Mac that hosts everything (SBS), `playbooks/gateway.yml`
+  installs it beside the gateway, on a host that has a
+  `cloudflared_tunnel_id`. The one-rule ingress is templated from the
+  gateway's own bind and port.
+- On the tunnel VM, the role's systemd half runs it. The VM has no
+  play yet, and the role's template writes only the one-rule ingress,
+  not the path rules of step 3.
 
 ```sh
 cd ~/workspace/lco-ansible
@@ -358,14 +407,12 @@ The per-instrument Cloudflare overhead is deliberately minimal:
 | Access policy | **none** — the telescope's app covers the hostname, and every instrument is a path on it |
 | DNS           | **none** — one record per telescope, ever |
 | TLS           | **none** — the hostname is already covered by Universal SSL |
-| `config.yml`  | **one ingress rule** (`path: ^/<app>/ws$` → local port) and a tunnel restart |
-| SPA           | one landing-page card (repo change, not Cloudflare) |
+| `config.yml`  | none where one Mac hosts everything. Behind a tunnel VM, rules for the instrument's paths to its Mac's forward (step 3). For a new Mac, also a new forward |
+| SPA           | an entry in `deployments/<name>.yml`. The landing page builds its cards from that file |
 
-The `config.yml` mapping is the irreducible piece — something has to
-know "pfs → local port 51603", and cloudflared's ingress table is
-the safest place for it (the alternative, proxying WebSockets
-through the Python static server, would put hand-rolled proxy code
-in the control path for no gain).
+The gateway is what knows "pfs → local port 51603": it reads
+`deployments/<name>.yml` and passes `/<app>/ws` to the app on its
+own Mac. cloudflared knows only which Mac serves which path.
 
 ## The guider pages
 
@@ -378,9 +425,11 @@ serves no pages since zwo `5fcc1fa`; the rename between the two names
 happens in `gateway.py` and nowhere else. The viewer packages come from
 a single `/pkg/` mount shared with quick look.
 
-Nothing here touches the tunnel: the one ingress rule already sends
-every path on the hostname to the gateway, and the telescope's Access
-app already covers `/guider/*`. Adding a guider is an entry in
+Where one Mac hosts everything, nothing here touches the tunnel: the
+one ingress rule already sends every path on the hostname to the
+gateway, and the telescope's Access app already covers `/guider/*`.
+Behind a tunnel VM, `/guider/<name>/` needs a rule to the Mac that
+runs the guider's gcamweb. Adding a guider is an entry in
 `deployments/<name>.yml` (with its `gcam_name`) and a `--guider` flag
 on gcamweb via `gateway_gcamweb_guiders` in the inventory. Design:
 [docs/plans/guider-viewer-plan.md](plans/guider-viewer-plan.md).
@@ -391,8 +440,8 @@ A complete worked example against a development Mac — the same
 seven steps as a production telescope, condensed. Useful for
 rehearsing changes and verifying the pipeline before touching Clay
 / Baade / Swope. Assumes an instrument app running locally (any of
-ADC / DCU / PFS in simulator or bench mode) and the SPA static
-server on port 8080.
+ADC / DCU / PFS in simulator or bench mode) and the gateway on
+port 8080.
 
 ```sh
 # 1-2. tunnel
@@ -417,7 +466,7 @@ uv run python deploy/sync-access-policies.py --telescope sbs
 cloudflared tunnel run sbs-telescope
 ```
 
-Then, with the instrument app + `python3 server.py` running:
+Then, with the instrument app and the gateway running:
 open `https://sbs.chimera.observer/`, log in with a
 `@carnegiescience.edu` address, and click the ADC card — on HTTPS
 the landing page rewrites it to path-mode automatically and the
@@ -567,6 +616,16 @@ these applications will be overwritten by the next sync. Review
 changes to `access-policies.yml` like code — each entry is a
 person who can command a telescope.
 
+## Gateway releases
+
+lco-ansible installs the gateway from a git checkout at
+`gateway_version`. A production host pins a release tag, never a
+branch.
+
+| Tag | Date | Deployment |
+|---|---|---|
+| `v1.0.0` | 2026-12-18 | `deployments/clay.yml`: the gateway on `instmike` with ADC alone, on 127.0.0.1:8080, no tunnel |
+
 ## Troubleshooting
 
 Symptoms seen on real deployments, worst-first:
@@ -577,16 +636,21 @@ Symptoms seen on real deployments, worst-first:
 | API calls fail `access.api.error.not_enabled` | Zero Trust never onboarded on the account | One-time account configuration, step 1 |
 | Login page only offers **Cloudflare account** sign-in | The default Cloudflare IdP is still active and Google isn't (or isn't the only) login method | Zero Trust → Integrations → Identity providers: add Google, remove the rest |
 | Sync fails `403` on `/access/apps` with a correct-looking token | Token permission is one of the near-namesakes (`Access: Apps`, `Access: Policies`) instead of the combined grant | Token needs exactly **Access: Apps and Policies → Edit** |
-| Browser console: `WebSocket connection to 'wss://localhost/ws' failed` (or any stale behaviour that survives a force-reload) | Cloudflare's **edge** cached old `.js` (~2 h default TTL; `.html` is not cached, so the page looks current while its modules are stale) | Zone → Caching → Configuration → **Purge Everything**. `server.py` now sends `Cache-Control: no-store`, so this can only recur if the SPA is served by something else without that header |
+| Browser console: `WebSocket connection to 'wss://localhost/ws' failed` (or any stale behaviour that survives a force-reload) | Cloudflare's **edge** cached old `.js` (~2 h default TTL. `.html` is not cached, so the page looks current while its modules are stale) | Zone → Caching → Configuration → **Purge Everything**. `gateway.py` and `server.py` send `Cache-Control: no-store`. When something else serves the SPA without that header, it can happen again |
 | `wss://` fails TLS: `sslv3 alert handshake failure` | A multi-level hostname (`adc.sbs.chimera.observer`) crept back in — Universal SSL covers one label only | Instruments are paths (`/adc/ws`), never sub-subdomains |
 | HTTP `530` from the site | Tunnel not running / not serving that hostname | `cloudflared tunnel run <name>` (or check the launchd service); `cloudflared tunnel ingress validate` |
-| WS connects on one instrument but not another | Missing `path: ^/<app>/ws$` ingress rule for that instrument, or its Cocoa app isn't running | Add the rule + restart the tunnel; check `lsof -nP -iTCP:<port> -sTCP:LISTEN` on the instrument Mac |
+| WS connects on one instrument but not another | Behind a tunnel VM: no rule for that instrument's path, or the forward to its Mac is down. Anywhere: its Cocoa app isn't running | On the VM, check the rules and the forward. On the Mac, `curl http://127.0.0.1:8080/healthz` shows whether the gateway reaches the app |
 
 ## Failure modes
 
 - **Tunnel process dies** — the local Cocoa GUI is unaffected;
   remote SPAs show "disconnected" and auto-reconnect (2 s backoff)
   once the tunnel is back. launchd restarts it automatically.
+- Tunnel VM down: no Mac of the site can be reached from outside.
+  The apps and the gateways keep running, and so does local use on
+  each Mac.
+- One forward down: only that Mac's paths fail, with a `502` from
+  cloudflared.
 - **Cloudflare edge incident** — same as above. For critical runs,
   keep the observatory-VPN path documented as a fallback.
 - **IdP outage** — sessions with valid cookies keep working until
