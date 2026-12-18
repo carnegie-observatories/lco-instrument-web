@@ -5,9 +5,6 @@
 #   lens      → { lens_a:{encoder,target,moving}, lens_b:{...} }
 #   telescope → { elevation, rotator }
 
-ignore_outlets:
-  - view_eng              # eng-mode indicator; composes 3 flags — defer to phase 7
-
 outlets:
   popup_adc:
     options:
@@ -69,6 +66,17 @@ outlets:
     write:
       cmd: set_running
       args: { running: $not_state }
+
+  # Engineering-mode sign. updateRunMode shows warning.png when the slide
+  # is at its in limit with control or update off, i.e. inserted but not
+  # running. Its third case, a prism mode other than Normal in
+  # Preferences, is not on the status topic, so it shows only in Cocoa.
+  view_eng:
+    read:
+      topic: status
+      path:  adc
+      class_map: { in: is-caution, out: is-blank, moving: is-blank }
+    hidden_if: { topic: status, path: running, equals: true }
 
   # Lens encoders — editable input + readback. Focus guard in the renderer
   # protects the user's in-progress typing from being clobbered.

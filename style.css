@@ -615,6 +615,12 @@ ol#log[data-min-level="error"] li[data-level="warn"]                        { di
 .window-frame .wf-imageview.is-moving  { background: #f5e6b3; color: #6b5a18; border-color: #b08a18; }
 .window-frame .wf-imageview.is-warn,
 .window-frame .wf-imageview.is-err     { background: #fbcccc; color: #7a1d1d; border-color: #c44; }
+/* An image view that shows a picture or nothing (ADC view_eng). */
+.window-frame .wf-imageview.is-blank   { background: none; border: none; }
+.window-frame .wf-imageview.is-caution {
+  border: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M50 8 96 90H4z' fill='%23fcc419' stroke='%23000' stroke-width='6' stroke-linejoin='round'/%3E%3Crect x='44' y='34' width='12' height='32' rx='6'/%3E%3Ccircle cx='50' cy='77' r='6.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
 
 /* Spinners (NSProgressIndicator indeterminate). Hidden until topic flips moving=true. */
 .window-frame .wf-progress.wf-spinner {
