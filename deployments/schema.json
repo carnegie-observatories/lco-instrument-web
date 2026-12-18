@@ -2,13 +2,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/carnegie-observatories/lco-instrument-web/deployments/schema.json",
   "title": "LCO instrument-web deployment",
-  "description": "One telescope or test deployment: its Cloudflare subdomain, its gateway, and the instruments and guiders present on it.",
+  "description": "One telescope or test deployment: its gateway, the instruments and guiders present on it, and, when it has a tunnel, its Cloudflare subdomain.",
   "type": "object",
   "required": [
     "name",
-    "domain",
     "gateway"
   ],
+  "dependentRequired": {
+    "access": [
+      "domain"
+    ]
+  },
   "additionalProperties": false,
   "properties": {
     "name": {
@@ -23,7 +27,7 @@
     "domain": {
       "type": "string",
       "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+$",
-      "description": "Fully qualified hostname. One Access application covers it; instruments are paths on it, never subdomains."
+      "description": "Fully qualified hostname of the Cloudflare tunnel. One Access application covers it; instruments are paths on it, never subdomains. Omit it for a deployment with no tunnel: no cloudflared config is generated for it, and it can have no access list."
     },
     "gateway": {
       "type": "object",

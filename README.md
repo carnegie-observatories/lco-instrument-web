@@ -12,7 +12,7 @@ dev server.
 
 ```sh
 uv sync                          # once — creates .venv
-uv run python gateway.py         # the whole deployment on one port
+uv run python gateway.py --deployment deployments/sbs.yml   # the whole deployment on one port
 ```
 
 `gateway.py` is the front door: SPA static files, `/config.json`,

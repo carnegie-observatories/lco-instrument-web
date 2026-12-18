@@ -34,7 +34,7 @@ it, `/<app>/ws` is left to cloudflared exactly as before — see
 docs/plans/deployment-config-plan.md § The gateway service for why
 that hop is opt-in.
 
-    uv run python gateway.py                           # deployments/*.yml, if there is one
+    uv run python gateway.py                           # deployments/*.yml, if there is only one
     uv run python gateway.py --deployment deployments/sbs.yml --port 8080
 """
 
