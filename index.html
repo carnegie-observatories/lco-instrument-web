@@ -55,8 +55,10 @@
     //            *.chimera.observer one level deep only, so
     //            <app>.<telescope>.… has no cert). Use ws_path, and let
     //            whole web apps (quick look, guiders) keep their path.
-    //   http   — LAN or local dev: dial host:port directly, and reach
-    //            the web apps on their own ports.
+    //   http   — LAN or local dev. If the gateway proxies the
+    //            instrument socket (cfg.ws_proxy), use ws_path as over
+    //            https, so a browser on another machine never dials an
+    //            address meant for the gateway. Otherwise dial host:port.
     (function () {
       const grid = document.getElementById("instrument-grid");
       const tunnel = window.location.protocol === "https:";
@@ -103,14 +105,15 @@
               ? path
               : `http://${window.location.hostname || "127.0.0.1"}:${devPort}${path}`;
 
+          const viaGateway = tunnel || cfg.ws_proxy;
           for (const inst of cfg.instruments || []) {
-            const href = tunnel
+            const href = viaGateway
               ? `app.html?ws_path=${encodeURIComponent(inst.ws_path)}`
               : `app.html?host=${encodeURIComponent(inst.host)}&port=${inst.port}`;
             grid.appendChild(card({
               href,
               name: inst.app.toUpperCase(),
-              sub: tunnel ? inst.ws_path : `${inst.host}:${inst.port}`,
+              sub: viaGateway ? inst.ws_path : `${inst.host}:${inst.port}`,
               desc: inst.title,
             }));
           }

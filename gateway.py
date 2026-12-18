@@ -404,7 +404,9 @@ def mount_imageweb(app: web.Application, config: dict, astro_ph: Path) -> list[s
 
 def build_app(config: dict, args: argparse.Namespace) -> web.Application:
     app = web.Application(middlewares=[no_store])
-    body = json.dumps(config, indent=2).encode()
+    # ws_proxy tells the pages that /<app>/ws is served here, so they
+    # connect through this origin over plain http too.
+    body = json.dumps({**config, "ws_proxy": bool(args.proxy_ws)}, indent=2).encode()
 
     async def config_json(request):
         return web.Response(body=body, content_type="application/json")
