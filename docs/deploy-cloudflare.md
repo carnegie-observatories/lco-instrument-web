@@ -360,26 +360,32 @@ before sharing any hostname.
 
 ### 6. Run as a service — via ansible
 
-The connector is deployed by lco-ansible's `roles/cloudflared`, so the
-deployment has a record: the tunnel UUID and hostname are inventory
-vars on the host, and the tunnel's `<UUID>.json` is
-`cloudflared_tunnel_credentials` in `host_vars/<host>/secrets.yaml`
-(vaulted). The role installs the binary,
-`/opt/cloudflared/{config.yml,<UUID>.json}`, and a launchd job
-(`com.carnegie.cloudflared`, running as the gateway's service account)
-or a systemd unit. Logs go to `/opt/cloudflared/log/cloudflared.log`.
+The connector is deployed by lco-ansible's `playbooks/tunnel.yml`,
+separate from the gateway's `playbooks/gateway.yml`. It applies
+`roles/cloudflared` to the hosts in `tunnel_servers`: one tunnel for
+each telescope, on one host in that telescope's group
+(`office_tunnel_servers` for SBS). So the deployment has a record: the
+tunnel UUID and hostname (`cloudflared_tunnel_id`,
+`cloudflared_hostname`) are inventory vars on that host, and the
+tunnel's `<UUID>.json` is `cloudflared_tunnel_credentials` in
+`host_vars/<host>/secrets.yaml` (vaulted). The role installs the
+binary, `/opt/cloudflared/{config.yml,<UUID>.json}`, and a launchd job
+(`com.carnegie.cloudflared`, running as the observer account) or a
+systemd unit (running as its own `cloudflared` account, which the role
+creates). Logs go to `/opt/cloudflared/log/cloudflared.log`.
 
-- On a Mac that hosts everything (SBS), `playbooks/gateway.yml`
-  installs it beside the gateway, on a host that has a
-  `cloudflared_tunnel_id`. The one-rule ingress is templated from the
-  gateway's own bind and port.
-- On the tunnel VM, the role's systemd half runs it. The VM has no
-  play yet, and the role's template writes only the one-rule ingress,
-  not the path rules of step 3.
+The role reads no gateway variable. Its one-rule ingress points at
+`cloudflared_origin`, `http://127.0.0.1:8080` by default:
+
+- On a Mac that hosts everything (SBS, the tunnel host `sbs-inst1`),
+  that is the gateway on the same Mac.
+- On the tunnel VM, it is the local end of an SSH forward. The VM has
+  no inventory entry yet, and the role's template writes only the
+  one-rule ingress, not the path rules of step 3.
 
 ```sh
 cd ~/workspace/lco-ansible
-uv run ansible-playbook -i inventory_<telescope>.yaml -l <host> playbooks/gateway.yml
+uv run ansible-playbook -i inventory_<telescope>.yaml playbooks/tunnel.yml
 ```
 
 Do **not** also run `sudo cloudflared service install` on a host the

@@ -1,5 +1,12 @@
 # Per-deployment configuration and the gateway service
 
+> Placement changed on 18 December 2026. The gateway runs on each
+> instrument Mac, never on a Linux host, and cloudflared runs on a
+> tunnel VM in front of the Macs. lco-ansible installs them with two
+> playbooks, `gateway.yml` and `tunnel.yml`, in place of the
+> `gateway_computers` group below. See
+> [deploy-cloudflare.md](../deploy-cloudflare.md).
+
 ## Context
 
 Every telescope runs a different set of instruments, guiders and
