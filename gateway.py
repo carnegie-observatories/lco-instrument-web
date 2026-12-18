@@ -34,7 +34,7 @@ it, `/<app>/ws` is left to cloudflared exactly as before — see
 docs/plans/deployment-config-plan.md § The gateway service for why
 that hop is opt-in.
 
-    uv run python gateway.py                           # deployments/*.yml, if there is one
+    uv run python gateway.py                           # deployments/*.yml, if there is only one
     uv run python gateway.py --deployment deployments/sbs.yml --port 8080
 """
 
@@ -44,7 +44,13 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 from pathlib import Path
+
+# On macOS, aiohttp's sendfile path sends a static file with no status line
+# or headers on any connection that is not loopback (curl: "Received
+# HTTP/0.9"). Copy files through Python instead. Read when aiohttp loads.
+os.environ.setdefault("AIOHTTP_NOSENDFILE", "1")
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, WSMsgType, web
 
@@ -404,7 +410,9 @@ def mount_imageweb(app: web.Application, config: dict, astro_ph: Path) -> list[s
 
 def build_app(config: dict, args: argparse.Namespace) -> web.Application:
     app = web.Application(middlewares=[no_store])
-    body = json.dumps(config, indent=2).encode()
+    # ws_proxy tells the pages that /<app>/ws is served here, so they
+    # connect through this origin over plain http too.
+    body = json.dumps({**config, "ws_proxy": bool(args.proxy_ws)}, indent=2).encode()
 
     async def config_json(request):
         return web.Response(body=body, content_type="application/json")

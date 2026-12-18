@@ -11,6 +11,7 @@ Both are pure functions of the deployment file, so generate them. The
 cloudflared config keeps its `tunnel:` UUID and `credentials-file:` from
 whatever is already committed — those are per-host facts, not derived
 ones, and losing them would break the tunnel on the next install.
+A deployment with no `domain:` has no tunnel and gets neither.
 
 With the gateway proxying everything (gateway.py --proxy-ws), the
 ingress collapses to a single rule: one hostname, one local port,
@@ -171,7 +172,11 @@ def main() -> int:
     ok = True
     print("cloudflared:")
     for path in paths:
-        name = deployment_config.load(path)["name"]
+        dep = deployment_config.load(path)
+        name = dep["name"]
+        if not dep.get("domain"):
+            print(f"  {name}: no domain, no tunnel")
+            continue
         ok &= emit(CLOUDFLARED / name / "config.yml",
                    cloudflared_config(path, args.split_ws), args.write)
     print("access policies:")

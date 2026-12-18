@@ -1,0 +1,36 @@
+# Clay — the Magellan Clay telescope.
+#
+# Scope today: ADC alone, on instmike, the first instrument Mac to run
+# the gateway. Clay's other apps join as entries below; lco-ansible's
+# inventory_lco.yaml already installs them (group `clay`, instruments:).
+#
+# No tunnel yet, so no `domain:` and no `access:`. The gateway listens on
+# every interface on instmike (lco-ansible gateway_bind: 0.0.0.0), so the
+# LAN and the VPN open it directly:
+#
+#   http://instmike.lco.cl:8080/
+#
+# It passes commands to ADC with no login of its own, and ADC's own port,
+# 52403, is open on every interface too (docs/deploy-cloudflare.md, Who
+# can reach a gateway). `address: 127.0.0.1` below is where the gateway
+# dials ADC, on the same Mac.
+#
+# The tunnel is planned on a machine of its own, in front of the gateway
+# of every instrument Mac. This file then needs `domain:
+# clay.chimera.observer` and an `access:` list carrying the hand-written
+# Clay entry in deploy/access-policies.yml across verbatim.
+
+name: clay
+title: Magellan Clay
+
+gateway:
+  host: instmike
+  port: 8080
+
+instruments:
+  - app: adc
+    title: Atmospheric Dispersion Corrector
+    host: instmike
+    address: 127.0.0.1
+    # port omitted → 52403, from instruments/ports.yml (PROJECT_ID 24)
+    # No quicklook: ADC produces no FITS.

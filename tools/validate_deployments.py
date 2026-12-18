@@ -248,7 +248,7 @@ def main() -> int:
         guiders = ", ".join(
             f"{g['name']} (gcam image port {52300 + g['gnum']})" for g in (dep.get("guiders") or [])
         ) or "none"
-        print(f"  {path.name}: {dep.get('domain', '?')} — instruments [{insts}] guiders [{guiders}]")
+        print(f"  {path.name}: {dep.get('domain', 'no tunnel')} — instruments [{insts}] guiders [{guiders}]")
 
     for w in rep.warnings:
         print(f"warning: {w}")

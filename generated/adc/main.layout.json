@@ -441,7 +441,20 @@
         "h": 52
       },
       "binding": {
-        "ignore": true
+        "read": {
+          "topic": "status",
+          "path": "adc",
+          "class_map": {
+            "in": "is-caution",
+            "out": "is-blank",
+            "moving": "is-blank"
+          }
+        },
+        "hidden_if": {
+          "topic": "status",
+          "path": "running",
+          "equals": true
+        }
       }
     },
     {

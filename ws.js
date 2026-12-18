@@ -9,10 +9,11 @@
 //   Direct (VPN / LAN):         app.html?host=obs1&port=51603
 //     → ws://obs1:51603/
 //   Neither given:              no connection; see below.
-//   Cloudflare Tunnel + Access: app.html?ws_path=/adc/ws
-//     (page served over https from the telescope hostname, e.g.
-//      sbs.chimera.observer; host defaults to the page host)
+//   Through the gateway:        app.html?ws_path=/adc/ws
+//     (host and port default to the page's own, so this works behind
+//      the tunnel and on the gateway's port over plain http)
 //     → wss://sbs.chimera.observer/adc/ws
+//     → ws://instmike.lco.cl:8080/adc/ws
 // The scheme follows the page protocol (https → wss). Instruments are
 // PATHS on the telescope hostname, not subdomains — Cloudflare's
 // Universal SSL certificate covers *.chimera.observer one level deep
@@ -34,7 +35,7 @@ const scheme = isHttps ? "wss:" : "ws:";
 export const url = portStr
   ? `${scheme}//${host}:${parseInt(portStr, 10)}${wsPath || "/"}`
   : wsPath
-    ? `${scheme}//${host}${wsPath}`                 // tunnel mode
+    ? `${scheme}//${params.get("host") || window.location.host || "localhost"}${wsPath}`  // through the gateway
     : null;
 
 let ws = null;

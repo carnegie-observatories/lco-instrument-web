@@ -109,7 +109,8 @@ rsync cannot go. Everything else is polish that the same run should carry.
 - [ ] Tidy `proxy_ws`'s `ws_connect(timeout=ClientTimeout(total=10))` —
       deprecated argument of the wrong type; use `ClientWSTimeout` or the
       session default.
-- [ ] Tag a release and note it in `docs/deploy-cloudflare.md`.
+- [x] Tag a release and note it in `docs/deploy-cloudflare.md`: `v1.0.0`
+      (2026-12-18), the gateway on `instmike` with ADC alone.
 - [x] The three pending plan files (`image-viewer-plan.md`,
       `ws-migration-plan.md`, `ws-migration-fourstar-plan.md`) committed
       with the merge.
@@ -147,10 +148,10 @@ rsync cannot go. Everything else is polish that the same run should carry.
       The rsync tasks were the one place that could never quite get there
       (mode fights, ownership handovers); their removal should make it
       trivial, and the check belongs in the playbook's docs.
-- [ ] Linux half of the gateway and cloudflared roles has never run
-      (systemd units, apt repo for cloudflared). The pre-production host
-      is Linux per the deployment plan: run it once in a VM before the
-      real one.
+- [ ] The Linux half of the cloudflared role has never run (systemd
+      unit, apt repo, its own `cloudflared` account). The tunnel VM is
+      Linux: run `playbooks/tunnel.yml` once on a test VM before the
+      real one. The gateway role has no Linux half any more.
 
 ## Instrument apps (obs1 / sbs-inst1)
 
