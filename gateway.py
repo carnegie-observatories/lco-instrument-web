@@ -44,7 +44,13 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 from pathlib import Path
+
+# On macOS, aiohttp's sendfile path sends a static file with no status line
+# or headers on any connection that is not loopback (curl: "Received
+# HTTP/0.9"). Copy files through Python instead. Read when aiohttp loads.
+os.environ.setdefault("AIOHTTP_NOSENDFILE", "1")
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, WSMsgType, web
 
