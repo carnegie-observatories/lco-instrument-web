@@ -637,6 +637,7 @@ branch.
 | Tag | Date | Deployment |
 |---|---|---|
 | `v1.0.0` | 2026-12-18 | `deployments/clay.yml`: the gateway on `instmike` with ADC alone, on 127.0.0.1:8080, no tunnel |
+| `v1.0.1` | 2026-12-18 | The same deployment, opened to the LAN and the VPN: pages over plain http connect through the gateway, static files reach other machines with their headers, and ADC's engineering-mode sign shows on the web page |
 
 ## Troubleshooting
 
